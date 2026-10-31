@@ -3,6 +3,10 @@ name: Integration Tests
 on:
   workflow_dispatch:
     inputs:
+      acme_branch:
+        description: 'acme branch (default: main)'
+        required: false
+        type: string
       tlsproxy_branch:
         description: 'tlsproxy branch (default: main)'
         required: false
@@ -43,6 +47,7 @@ jobs:
 
       - name: Run integration tests
         run: |
+          export ACME_BRANCH="${{github.event.inputs.acme_branch}}"
           export TLSPROXY_BRANCH="${{github.event.inputs.tlsproxy_branch}}"
           export PHOTOS_BRANCH="${{github.event.inputs.photos_branch}}"
           export SSHTERM_BRANCH="${{github.event.inputs.sshterm_branch}}"

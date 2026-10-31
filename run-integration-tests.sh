@@ -7,6 +7,14 @@ fi
 
 cd "$(dirname $0)"
 
+if [[ ! -f "acme/go.mod" ]]; then
+  git clone https://github.com/c2fmzq/acme.git
+fi
+if [[ -n "${ACME_BRANCH}" ]]; then
+  (cd acme && git fetch && git switch --detach "${ACME_BRANCH}")
+fi
+cp -f testdata/Dockerfile-acme-server acme/acme-server/Dockerfile
+
 if [[ ! -f "tlsproxy/Dockerfile" ]]; then
   git clone https://github.com/c2fmzq/tlsproxy.git
 fi
@@ -42,14 +50,20 @@ if [[ -n "${WEBSITE_BRANCH}" ]]; then
 fi
 
 export CGO_ENABLED=0
-(cd ./acme-server && go test ./... && go build -o acme-server .)
+(
+  cd ./acme/acme-server
+  go build -o acme-server .
+  rm -rf data
+  ./acme-server --data-dir=./data --passphrase=test --bootstrap-self-signed
+)
+(cd ./healthcheck && go build -o ../acme/acme-server/healthcheck .)
 (cd ./mock-oidc-server && go build -o mock-oidc-server .)
 (cd ./mock-ssh-server && go build -o mock-ssh-server .)
 (cd ./doh-server && go build -o doh-server .)
 (cd ./tlsproxy/examples/backend && go build -o backend .)
 (cd ./devtests && go test -c -o integration-tests .)
 
-docker build -t c2fmzq/acme-server:integrationtest ./acme-server
+docker build -t c2fmzq/acme-server:integrationtest ./acme/acme-server
 docker build -t c2fmzq/doh-server:integrationtest ./doh-server
 docker build -t c2fmzq/mock-oidc-server:integrationtest ./mock-oidc-server
 docker build -t c2fmzq/mock-ssh-server:integrationtest ./mock-ssh-server

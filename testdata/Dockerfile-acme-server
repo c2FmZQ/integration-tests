@@ -1,4 +1,6 @@
 FROM scratch
 WORKDIR /
 COPY acme-server .
+COPY healthcheck .
+COPY --chown=1000:1000 data /data
 ENTRYPOINT ["/acme-server"]

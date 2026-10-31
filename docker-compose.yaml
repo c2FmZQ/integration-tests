@@ -3,11 +3,17 @@ services:
     image: c2fmzq/acme-server:integrationtest
     user: "1000:1000"
     hostname: acme-v02.api.letsencrypt.org
-    command: "--cert-file=/etc/ssl/certs/root-ca.pem"
+    command:
+      - "--data-dir=/data"
+      - "--passphrase=test"
+      - "--hostname=acme-v02.api.letsencrypt.org"
+      - "--ca-cert-file=/etc/ssl/certs/root-ca.pem"
+      - "--allow-any"
+      - "--debug"
     volumes:
       - tls:/etc/ssl/certs
     healthcheck:
-      test: ["CMD", "/acme-server", "--ready", "--cert-file=/etc/ssl/certs/root-ca.pem"]
+      test: ["CMD", "/healthcheck", "https://acme-v02.api.letsencrypt.org/directory"]
       interval: 5s
       retries: 5
       start_period: 1s

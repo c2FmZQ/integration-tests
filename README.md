@@ -68,7 +68,7 @@ The services are:
 *   **`devtests`**: The main test container that runs the integration tests written in Go.
 *   **`headless-shell`**: A headless Chrome browser used to perform UI tests.
 *   **`tlsproxy`**: A TLS proxy that provides HTTPS termination, OIDC authentication, and routing to the backend services.
-*   **`acme-server`**: An in-memory ACME server for testing certificate issuance.
+*   **`acme-server`**: An ACME server (`github.com/c2FmZQ/acme/acme-server`) for testing certificate issuance.
 *   **`doh / cloudflare`**: A mock DNS-over-HTTPS server and cloudflare API server for ECH integration.
 *   **`mock-oidc-server`**: A mock OIDC server for testing authentication.
 *   **`mock-ssh-server`**: A mock SSH server for testing `sshterm`.
@@ -106,6 +106,6 @@ To run the tests, execute the following command:
 
 This script will:
 
-1.  Clone the required git repositories for `tlsproxy`, `photos`, and `sshterm`.
+1.  Clone the required git repositories for `acme`, `tlsproxy`, `photos`, and `sshterm`.
 2.  Build the necessary Docker images.
 3.  Run the integration tests using `docker compose`.

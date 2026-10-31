@@ -1,5 +1,6 @@
-acme-server/acme-server
+acme/
 doh-server/doh-server
+healthcheck/healthcheck
 mock-oidc-server/mock-oidc-server
 mock-ssh-server/mock-ssh-server
 devtests/integration-tests
