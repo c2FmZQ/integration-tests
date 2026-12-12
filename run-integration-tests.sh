@@ -24,7 +24,7 @@ fi
 # Releases are built with the build tags in their version name, e.g.
 # v0.29.0+http2legacy. Use the same tags by default. Set TLSPROXY_BUILD_TAGS
 # to an empty string to build without tags.
-TLSPROXY_BUILD_TAGS="${TLSPROXY_BUILD_TAGS-http2legacy}"
+export TLSPROXY_BUILD_TAGS="${TLSPROXY_BUILD_TAGS-http2legacy}"
 echo "BUILD_TAGS='${TLSPROXY_BUILD_TAGS}'" > tlsproxy/version.sh
 cp -f testdata/Dockerfile-tlsproxy-example-backend tlsproxy/examples/backend/Dockerfile
 docker build -t c2fmzq/tlsproxy:integrationtest ./tlsproxy
@@ -80,6 +80,10 @@ export CGO_ENABLED=0
 (cd ./doh-server && go build -o doh-server .)
 (cd ./echo-server && go build -o echo-server .)
 (cd ./tlsproxy/examples/backend && go build -o backend .)
+# tlsproxy's CLI tools, built like the release binaries, with the same tags
+# as tlsproxy. The tests run them in the devtests container.
+rm -rf ./devtests/bin
+(cd ./tlsproxy && go build -tags "${TLSPROXY_BUILD_TAGS}" -o ../devtests/bin/ ./cmd/ssh-cert ./cmd/wssclient)
 # The tests need http2legacy for WebSockets over HTTP/2 with Go 1.27.
 (cd ./devtests && go test -c -tags http2legacy -o integration-tests .)
 

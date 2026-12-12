@@ -161,6 +161,12 @@ services:
   devtests:
     image: c2fmzq/integration-tests:integrationtest
     user: "1000:1000"
+    environment:
+      # The build tags of tlsproxy and its CLI tools.
+      - TLSPROXY_BUILD_TAGS=${TLSPROXY_BUILD_TAGS-}
+    # The image has no /tmp, for t.TempDir().
+    tmpfs:
+      - /tmp:mode=1777
     command: [
       "-test.v",
       "-test.timeout=10m",
