@@ -103,9 +103,16 @@ services:
     command:
       - "--config=/config/config.json"
       - "--authorized-keys=/jump-host/authorized_keys"
+      # A WebSocket endpoint at /_ws/echo.
+      - "--ep=echo=echo-server.example.com:7"
     volumes:
       - ./testdata/sshterm-config.json:/config/config.json:ro
       - ./jump-host:/jump-host:ro
+
+  echo-server:
+    image: c2fmzq/echo-server:integrationtest
+    user: "1000:1000"
+    hostname: echo-server.example.com
 
   mock-backend-internal:
     image: c2fmzq/mock-backend:integrationtest
@@ -182,6 +189,8 @@ services:
       mock-ssh-server:
         condition: service_started
       sshterm-server:
+        condition: service_started
+      echo-server:
         condition: service_started
 
 networks:

@@ -21,6 +21,7 @@ graph TD
             S2["doh-server<br>cloudflare API"];
             S3[mock-oidc-server];
             S4[mock-ssh-server];
+            S5[echo-server];
         end
         subgraph "Backends"
             B1[photos-backend];
@@ -45,6 +46,8 @@ graph TD
     P -->|static content| B2;
     P -->|"HTTP/2 Backend"| B3;
     B3 -->|"SSH (jump host)"| S4;
+    P -->|"WebSocket Proxy (TCP)"| S5;
+    B3 -->|"WebSocket Proxy (TCP)"| S5;
     P -->|HTTPS Backend| B4;
     B4 -->|"HTTPS (Get JWKS)"| P
     P -->|Local Backend| B5;
@@ -53,6 +56,7 @@ graph TD
     style S2 fill:#eee,stroke:#333,stroke-width:2px
     style S3 fill:#eee,stroke:#333,stroke-width:2px
     style S4 fill:#eee,stroke:#333,stroke-width:2px
+    style S5 fill:#eee,stroke:#333,stroke-width:2px
     style A fill:#f9f,stroke:#333,stroke-width:2px
     style B fill:#ccf,stroke:#333,stroke-width:2px
     style P fill:#cfc,stroke:#333,stroke-width:2px
@@ -72,6 +76,7 @@ The services are:
 *   **`doh / cloudflare`**: A mock DNS-over-HTTPS server and cloudflare API server for ECH integration.
 *   **`mock-oidc-server`**: A mock OIDC server for testing authentication.
 *   **`mock-ssh-server`**: A mock SSH server for testing `sshterm`, reached through the `sshterm-server` jump host.
+*   **`echo-server`**: A TCP echo server, reached through the WebSocket endpoints of `tlsproxy` (`/echo`) and `sshterm-server` (`/_ws/echo`).
 *   **`photos-backend`**: The backend for the photos application.
 *   **`c2fmzq.org`**: The c2fmzq.org website, served as static content.
 *   **`sshterm-server`**: Serves `sshterm`, a web-based SSH terminal, behind `tlsproxy`, and runs the built-in SSH jump host. The tests write the jump host's `authorized_keys` file, in `jump-host/`, with the rules that they need. `sshterm-server` reads it again on every connection.
@@ -86,6 +91,7 @@ The integration test suite includes the following tests:
 *   **SSHTerm**: Navigates to the `sshterm` page, generates a new SSH key, obtains a certificate from an SSH Certificate Authority, and connects to the mock SSH server through the `sshterm-server` jump host.
 *   **SSHTermJumpHostDenied**: Checks that the jump host rejects a user who isn't in the `ssh-users` group.
 *   **SSHTermJumpHostPermitOpen**: Checks that the jump host only connects to the destinations that its `authorized_keys` file permits.
+*   **WebSocket**: Sends 1 MiB through each WebSocket endpoint to `echo-server` and back, with HTTP/1.1, HTTP/2 (RFC 8441), and HTTP/3 (RFC 9220), using an SSO session cookie, and checks that the endpoints reject connections without it.
 *   **PKI**: Navigates to the PKI endpoint, generates an ECDSA key and a X.509 certificate, and uses them for client authentication.
 
 ## Prerequisites
