@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -21,28 +23,27 @@ func main() {
 				return nil, fmt.Errorf("not a certificate")
 			}
 
-			caURL := "https://ssh.example.com/ssh/ca"
-			client := &http.Client{}
-			resp, err := client.Get(caURL)
-			if err != nil {
-				log.Printf("PublicKeyCallback: GET %s: %v", caURL, err)
-				return nil, err
-			}
-			defer resp.Body.Close()
-			caPublicKey, err := io.ReadAll(resp.Body)
-			if err != nil {
-				log.Printf("PublicKeyCallback: ReadAll: %v", err)
-				return nil, err
+			// The certificates of both SSH CAs are accepted. The
+			// post-quantum CA has an mldsa44-ed25519 key.
+			var caKeys [][]byte
+			for _, caURL := range []string{
+				"https://ssh.example.com/ssh/ca",
+				"https://ssh.example.com/ssh/pq-ca",
+			} {
+				caKey, err := fetchCAKey(caURL)
+				if err != nil {
+					log.Printf("PublicKeyCallback: %v", err)
+					return nil, err
+				}
+				caKeys = append(caKeys, caKey.Marshal())
 			}
 
-			checker := ssh.CertChecker{}
-			publicKey, _, _, _, err := ssh.ParseAuthorizedKey(caPublicKey)
-			if err != nil {
-				log.Printf("PublicKeyCallback: ParseAuthorizedKey: %v", err)
-				return nil, err
-			}
-			checker.IsUserAuthority = func(auth ssh.PublicKey) bool {
-				return string(auth.Marshal()) == string(publicKey.Marshal())
+			checker := ssh.CertChecker{
+				IsUserAuthority: func(auth ssh.PublicKey) bool {
+					return slices.ContainsFunc(caKeys, func(k []byte) bool {
+						return bytes.Equal(k, auth.Marshal())
+					})
+				},
 			}
 
 			if err := checker.CheckCert(conn.User(), cert); err != nil {
@@ -119,4 +120,25 @@ func main() {
 			}()
 		}
 	}
+}
+
+// fetchCAKey returns the public key of the SSH CA at caURL.
+func fetchCAKey(caURL string) (ssh.PublicKey, error) {
+	resp, err := http.Get(caURL)
+	if err != nil {
+		return nil, fmt.Errorf("GET %s: %w", caURL, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET %s: %s", caURL, resp.Status)
+	}
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("GET %s: %w", caURL, err)
+	}
+	key, _, _, _, err := ssh.ParseAuthorizedKey(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", caURL, err)
+	}
+	return key, nil
 }

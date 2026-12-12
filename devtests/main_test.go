@@ -11,6 +11,7 @@ import (
 
 	"github.com/c2FmZQ/ech"
 	"github.com/c2FmZQ/ech/dns"
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 )
 
@@ -155,6 +156,30 @@ func TestSSO(t *testing.T) {
 	navigateContains(t, ctx, id, "https://www.example.com/foo/", "sso only")
 	navigateContains(t, ctx, id, "https://www.example.com/.sso/", id)
 	navigateContains(t, ctx, id, "https://mock-backend.example.com/", id)
+
+	// mock-backend has idTokenAlgorithm: ES384. It already verified the
+	// ID token. Check its algorithm and signature with tlsproxy's
+	// published keys too.
+	var cookies []*network.Cookie
+	if err := chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
+		var err error
+		cookies, err = network.GetCookies().WithURLs([]string{"https://mock-backend.example.com/"}).Do(ctx)
+		return err
+	})); err != nil {
+		t.Fatalf("GetCookies: %v", err)
+	}
+	var idToken string
+	for _, c := range cookies {
+		if c.Name == "TLSPROXYIDTOKEN" {
+			idToken = c.Value
+		}
+	}
+	if idToken == "" {
+		t.Fatal("No TLSPROXYIDTOKEN cookie for mock-backend.example.com")
+	}
+	if hdr := verifyJWT(t, idToken, "https://www.example.com/jwks"); hdr.Alg != "ES384" {
+		t.Errorf("ID token algorithm = %q, want ES384", hdr.Alg)
+	}
 }
 
 func TestECH(t *testing.T) {

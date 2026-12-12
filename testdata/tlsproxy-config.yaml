@@ -64,6 +64,8 @@ backends:
       # the WebSocket endpoints. Neither can be used in place of the other.
       localOIDCServer:
         tokenLifetime: 5m
+        # The default is ES256.
+        accessTokenAlgorithm: EdDSA
         scopes:
           - ssh
           - sshterm-wss
@@ -79,6 +81,8 @@ backends:
     sso:
       provider: "mock-oidc"
       generateIdTokens: true
+      # The default is ES256.
+      idTokenAlgorithm: ES384
   - serverNames:
       - "pki.example.com"
     mode: "local"
@@ -89,7 +93,9 @@ backends:
       - "secure.example.com"
     mode: "local"
     clientAuth:
-      rootCAs: "INTEGRATION TEST CA"
+      rootCAs:
+        - "INTEGRATION TEST CA"
+        - "PQ TEST CA"
       acl:
         - "SUBJECT:CN=alice@example.com::test"
     documentRoot: "/secure"
@@ -102,6 +108,13 @@ sshCertificateAuthorities:
     keyType: ecdsa-p256
     publicKeyEndpoint: https://ssh.example.com/ssh/ca
     certificateEndpoint: https://ssh.example.com/ssh/cert
+    groupPrincipals:
+      - "ssh-users"
+  # A post-quantum SSH CA: the composite ML-DSA-44 and Ed25519 algorithm.
+  - name: "TEST PQ SSH CA"
+    keyType: mldsa44-ed25519
+    publicKeyEndpoint: https://ssh.example.com/ssh/pq-ca
+    certificateEndpoint: https://ssh.example.com/ssh/pq-cert
     groupPrincipals:
       - "ssh-users"
 webSockets:
@@ -117,3 +130,13 @@ pki:
   - https://www.example.com/pki/crl
   ocspServers:
   - https://www.example.com/pki/ocsp
+# A post-quantum CA, with an ML-DSA-65 key.
+- name: "PQ TEST CA"
+  keyType: mldsa-65
+  endpoint: https://pki.example.com/pq
+  issuingCertificateUrls:
+  - https://www.example.com/pki/pq/ca.pem
+  crlDistributionPoints:
+  - https://www.example.com/pki/pq/crl
+  ocspServers:
+  - https://www.example.com/pki/pq/ocsp

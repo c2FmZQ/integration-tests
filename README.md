@@ -75,27 +75,28 @@ The services are:
 *   **`acme-server`**: An ACME server (`github.com/c2FmZQ/acme/acme-server`) for testing certificate issuance.
 *   **`doh / cloudflare`**: A mock DNS-over-HTTPS server and cloudflare API server for ECH integration.
 *   **`mock-oidc-server`**: A mock OIDC server for testing authentication.
-*   **`mock-ssh-server`**: A mock SSH server for testing `sshterm`, reached through the `sshterm-server` jump host.
+*   **`mock-ssh-server`**: A mock SSH server for testing `sshterm`, reached through the `sshterm-server` jump host. It accepts certificates from both of TLSPROXY's SSH CAs: one with an ECDSA key, and a post-quantum one with an `mldsa44-ed25519` key.
 *   **`echo-server`**: A TCP echo server, reached through the WebSocket endpoints of `tlsproxy` (`/echo`) and `sshterm-server` (`/_ws/echo`).
 *   **`photos-backend`**: The backend for the photos application.
 *   **`c2fmzq.org`**: The c2fmzq.org website, served as static content.
 *   **`sshterm-server`**: Serves `sshterm`, a web-based SSH terminal, behind `tlsproxy`, and runs the built-in SSH jump host. The tests write the jump host's `authorized_keys` file, in `jump-host/`, with the rules that they need. `sshterm-server` reads it again on every connection.
-*   **`mock-backend`**: A mock backend running TLSPROXY's example backend.
+*   **`mock-backend`**: A mock backend running TLSPROXY's example backend. It verifies the ID tokens that TLSPROXY generates, signed with `ES384`.
 
 ## Tests
 
 The integration test suite includes the following tests:
 
 *   **Photos**: Creates a new user account in the photos application, logs in, and uploads a JPG image.
-*   **SSO**: Verifies the Single Sign-On (SSO) flow with the mock OIDC server.
+*   **SSO**: Verifies the Single Sign-On (SSO) flow with the mock OIDC server, and the `ES384` signature of the ID token that TLSPROXY generates for `mock-backend`.
 *   **SSHTerm**: Navigates to the `sshterm` page, generates a new SSH key, obtains a certificate from an SSH Certificate Authority, and connects to the mock SSH server through the `sshterm-server` jump host.
 *   **SSHTermJumpHostDenied**: Checks that the jump host rejects a user who isn't in the `ssh-users` group.
 *   **SSHTermJumpHostPermitOpen**: Checks that the jump host only connects to the destinations that its `authorized_keys` file permits.
-*   **SSHCert**: Gets SSH certificates for two keys with `ssh-cert`, approving its device authorization request in the browser, and checks them. A second run doesn't need the browser.
+*   **SSHCert**: Gets SSH certificates from each SSH CA for four keys (Ed25519, ECDSA, `mldsa44-ed25519`, and ML-DSA-65) with `ssh-cert`, approving its device authorization request in the browser, and checks them. A second run doesn't need the browser.
 *   **WSSClient**: Connects to the mock SSH server through the `sshterm-server` jump host, with `wssclient` as the transport of the connection to the jump host, like an SSH `ProxyCommand`, and a certificate from `ssh-cert`. It uses each `-protocols` setting: HTTP/1.1, HTTP/2, HTTP/3, and the defaults. Only the first connection needs the browser, with `-cache-token`.
+*   **WSSClientPostQuantum**: Like WSSClient, with `mldsa44-ed25519` and ML-DSA-65 keys, and certificates from the post-quantum SSH CA. It also checks the `EdDSA` signature of the access token from TLSPROXY's local OIDC server.
 *   **WSSClientScopes**: Checks that the WebSocket endpoints reject `wssclient` without an access token, and with an access token without the `sshterm-wss` scope.
 *   **WebSocket**: Sends 1 MiB through each WebSocket endpoint to `echo-server` and back, with HTTP/1.1, HTTP/2 (RFC 8441), and HTTP/3 (RFC 9220), using an SSO session cookie, and checks that the endpoints reject connections without it.
-*   **PKI**: Navigates to the PKI endpoint, generates an ECDSA key and a X.509 certificate, and uses them for client authentication.
+*   **PKI**: Navigates to the PKI endpoints, generates a key and a X.509 certificate, and uses them for client authentication: an ECDSA key and an ML-DSA-44 key from the ECDSA CA, and an ML-DSA-65 key from the post-quantum CA, which has an ML-DSA-65 key.
 
 ## Prerequisites
 

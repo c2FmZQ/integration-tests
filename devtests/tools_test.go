@@ -7,6 +7,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -35,51 +36,75 @@ import (
 const (
 	sshBaseURL      = "https://ssh.example.com"
 	sshCertEndpoint = "https://ssh.example.com/ssh/cert"
-	jumpHostURL     = "wss://ssh.example.com/_ws/sshterm-server"
-	mockSSHServer   = "mock-ssh-server.example.com:22"
+	// The certificate endpoint of the post-quantum SSH CA.
+	sshPQCertEndpoint = "https://ssh.example.com/ssh/pq-cert"
+	jumpHostURL       = "wss://ssh.example.com/_ws/sshterm-server"
+	mockSSHServer     = "mock-ssh-server.example.com:22"
 )
 
-// TestSSHCert gets certificates for two keys with ssh-cert, in a single
-// request, and checks them. A second run doesn't need the browser, since the
-// certificates are still valid.
+// TestSSHCert gets certificates from each SSH CA with ssh-cert, for keys of
+// several types in a single request, and checks them. A second run doesn't
+// need the browser, since the certificates are still valid.
 func TestSSHCert(t *testing.T) {
-	dir := t.TempDir()
-	keys := []ssh.Signer{newEd25519Signer(t), newECDSASigner(t)}
-	certs := sshCertTool(t, dir, "bob@example.com", keys...)
-
-	caKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(sshCAKey(t)))
-	if err != nil {
-		t.Fatalf("ParseAuthorizedKey: %v", err)
-	}
-	now := uint64(time.Now().Unix())
-	for i, cert := range certs {
-		if got, want := cert.Key.Marshal(), keys[i].PublicKey().Marshal(); !bytes.Equal(got, want) {
-			t.Errorf("Certificate %d is for key %s, want %s", i, cert.Key.Type(), keys[i].PublicKey().Type())
-		}
-		if !bytes.Equal(cert.SignatureKey.Marshal(), caKey.Marshal()) {
-			t.Errorf("Certificate %d isn't signed by the SSH CA", i)
-		}
-		if cert.CertType != ssh.UserCert {
-			t.Errorf("Certificate %d type = %d, want user certificate", i, cert.CertType)
-		}
-		// bob@example.com is a member of ssh-users.
-		for _, p := range []string{"bob@example.com", "group:ssh-users"} {
-			if !slices.Contains(cert.ValidPrincipals, p) {
-				t.Errorf("Certificate %d principals = %v, want %s", i, cert.ValidPrincipals, p)
+	for _, ca := range []struct {
+		name     string
+		endpoint string
+		caURL    string
+	}{
+		{"ECDSA CA", sshCertEndpoint, sshCAURL},
+		{"mldsa44-ed25519 CA", sshPQCertEndpoint, sshPQCAURL},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			dir := t.TempDir()
+			// Both CAs sign classic and post-quantum keys: the
+			// composite mldsa44-ed25519, and pure ML-DSA, whose
+			// certificate types only golang.org/x/crypto/ssh
+			// supports.
+			keys := []ssh.Signer{
+				newEd25519Signer(t),
+				newECDSASigner(t),
+				newCompositeSigner(t),
+				newMLDSA65Signer(t),
 			}
-		}
-		if now < cert.ValidAfter || now >= cert.ValidBefore {
-			t.Errorf("Certificate %d isn't valid now: [%d, %d)", i, cert.ValidAfter, cert.ValidBefore)
-		}
-	}
+			certs := sshCertTool(t, dir, "bob@example.com", ca.endpoint, keys...)
 
-	// The certificates are current: no device authorization.
-	run := startTool(t, []string{"HOME=" + dir}, nil, nil, "ssh-cert", "-config="+filepath.Join(dir, "ssh-cert.json"))
-	if err := run.wait(t, 30*time.Second); err != nil {
-		t.Fatalf("ssh-cert: %v\n%s", err, run.output())
-	}
-	if out := run.output(); strings.Count(out, "is current") != len(keys) {
-		t.Errorf("Second ssh-cert run output:\n%s\nwant %d current certificates", out, len(keys))
+			caKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(sshCAKey(t, ca.caURL)))
+			if err != nil {
+				t.Fatalf("ParseAuthorizedKey: %v", err)
+			}
+			now := uint64(time.Now().Unix())
+			for i, cert := range certs {
+				keyType := keys[i].PublicKey().Type()
+				if got, want := cert.Key.Marshal(), keys[i].PublicKey().Marshal(); !bytes.Equal(got, want) {
+					t.Errorf("Certificate %d is for key %s, want %s", i, cert.Key.Type(), keyType)
+				}
+				if !bytes.Equal(cert.SignatureKey.Marshal(), caKey.Marshal()) {
+					t.Errorf("Certificate %d (%s) isn't signed by the SSH CA", i, keyType)
+				}
+				if cert.CertType != ssh.UserCert {
+					t.Errorf("Certificate %d (%s) type = %d, want user certificate", i, keyType, cert.CertType)
+				}
+				// bob@example.com is a member of ssh-users.
+				for _, p := range []string{"bob@example.com", "group:ssh-users"} {
+					if !slices.Contains(cert.ValidPrincipals, p) {
+						t.Errorf("Certificate %d (%s) principals = %v, want %s", i, keyType, cert.ValidPrincipals, p)
+					}
+				}
+				if now < cert.ValidAfter || now >= cert.ValidBefore {
+					t.Errorf("Certificate %d (%s) isn't valid now: [%d, %d)", i, keyType, cert.ValidAfter, cert.ValidBefore)
+				}
+				t.Logf("Certificate %d: %s key, signed with %s", i, keyType, cert.Signature.Format)
+			}
+
+			// The certificates are current: no device authorization.
+			run := startTool(t, []string{"HOME=" + dir}, nil, nil, "ssh-cert", "-config="+filepath.Join(dir, "ssh-cert.json"))
+			if err := run.wait(t, 30*time.Second); err != nil {
+				t.Fatalf("ssh-cert: %v\n%s", err, run.output())
+			}
+			if out := run.output(); strings.Count(out, "is current") != len(keys) {
+				t.Errorf("Second ssh-cert run output:\n%s\nwant %d current certificates", out, len(keys))
+			}
+		})
 	}
 }
 
@@ -91,7 +116,7 @@ func TestSSHCert(t *testing.T) {
 func TestWSSClient(t *testing.T) {
 	dir := t.TempDir()
 	signer := newEd25519Signer(t)
-	cert := sshCertTool(t, dir, "bob@example.com", signer)[0]
+	cert := sshCertTool(t, dir, "bob@example.com", sshCertEndpoint, signer)[0]
 	certSigner, err := ssh.NewCertSigner(cert, signer)
 	if err != nil {
 		t.Fatalf("NewCertSigner: %v", err)
@@ -155,6 +180,62 @@ func TestWSSClient(t *testing.T) {
 	}
 }
 
+// TestWSSClientPostQuantum connects to mock-ssh-server through the jump
+// host, like TestWSSClient, with post-quantum user keys and certificates
+// from the post-quantum SSH CA: a composite mldsa44-ed25519 key, and a pure
+// ML-DSA-65 key with a Go-specific certificate type. Both SSH servers use
+// golang.org/x/crypto/ssh.
+func TestWSSClientPostQuantum(t *testing.T) {
+	dir := t.TempDir()
+	keys := []ssh.Signer{newCompositeSigner(t), newMLDSA65Signer(t)}
+	certs := sshCertTool(t, dir, "bob@example.com", sshPQCertEndpoint, keys...)
+	setJumpHostRules(t, `principals="group:ssh-users",permitopen="`+mockSSHServer+`"`)
+
+	env := []string{"HOME=" + dir, "XDG_CACHE_HOME=" + filepath.Join(dir, "cache")}
+	for i, key := range keys {
+		t.Run(key.PublicKey().Type(), func(t *testing.T) {
+			certSigner, err := ssh.NewCertSigner(certs[i], key)
+			if err != nil {
+				t.Fatalf("NewCertSigner: %v", err)
+			}
+			approver := ""
+			if i == 0 {
+				approver = "bob@example.com"
+			}
+			// HTTP/3 works with or without -tags http2legacy.
+			conn, run := wssclientConn(t, env, approver, "-client-id=wssclient", "-scopes=sshterm-wss", "-cache-token", "-protocols=h3")
+			defer conn.Close()
+			greeting := sshThroughJumpHost(t, conn, certSigner)
+			if want := "Hello bob@example.com"; greeting != want {
+				t.Errorf("mock-ssh-server said %q, want %q", greeting, want)
+			}
+			conn.Close()
+			if err := run.stop(t); err != nil {
+				t.Errorf("wssclient: %v\n%s", err, run.output())
+			}
+		})
+	}
+
+	// ssh.example.com's local OIDC server has accessTokenAlgorithm:
+	// EdDSA. Check the access token that wssclient cached.
+	tokens, err := filepath.Glob(filepath.Join(dir, "cache", "wssclient", "*.token"))
+	if err != nil || len(tokens) != 1 {
+		t.Fatalf("Cached tokens: %v, %v, want one", tokens, err)
+	}
+	b, err := os.ReadFile(tokens[0])
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	token := strings.TrimSpace(string(b))
+	issuer, jwksURI := oidcDiscovery(t, sshBaseURL)
+	if hdr := verifyJWT(t, token, jwksURI); hdr.Alg != "EdDSA" {
+		t.Errorf("Access token algorithm = %q, want EdDSA", hdr.Alg)
+	}
+	if got := jwtIssuer(t, token); got != issuer {
+		t.Errorf("Access token issuer = %q, want %q", got, issuer)
+	}
+}
+
 // TestWSSClientScopes checks that the WebSocket endpoints of
 // ssh.example.com reject connections without an access token, and access
 // tokens without the sshterm-wss scope.
@@ -183,10 +264,10 @@ func TestWSSClientScopes(t *testing.T) {
 	})
 }
 
-// sshCertTool gets certificates for keys with ssh-cert, approved in the
-// browser by id. It writes the public keys, the certificates and
+// sshCertTool gets certificates for keys from the SSH CA at certEndpoint
+// with ssh-cert, approved in the browser by id. It writes the public keys, the certificates and
 // ssh-cert's configuration in dir.
-func sshCertTool(t *testing.T, dir, id string, keys ...ssh.Signer) []*ssh.Certificate {
+func sshCertTool(t *testing.T, dir, id, certEndpoint string, keys ...ssh.Signer) []*ssh.Certificate {
 	t.Helper()
 	config := filepath.Join(dir, "ssh-cert.json")
 	env := []string{"HOME=" + dir}
@@ -203,7 +284,7 @@ func sshCertTool(t *testing.T, dir, id string, keys ...ssh.Signer) []*ssh.Certif
 		"config",
 		"-config=" + config,
 		"-base-url=" + sshBaseURL,
-		"-cert-endpoint=" + sshCertEndpoint,
+		"-cert-endpoint=" + certEndpoint,
 		"-client-id=ssh-cert",
 		"-qr=false",
 		"-browser=none",
@@ -539,6 +620,36 @@ func newEd25519Signer(t *testing.T) ssh.Signer {
 func newECDSASigner(t *testing.T) ssh.Signer {
 	t.Helper()
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatalf("NewSignerFromKey: %v", err)
+	}
+	return signer
+}
+
+// newCompositeSigner returns a signer with a composite ML-DSA-44 and Ed25519
+// key, ssh-mldsa44-ed25519.
+func newCompositeSigner(t *testing.T) ssh.Signer {
+	t.Helper()
+	priv, err := ssh.GenerateCompositeKey(ssh.KeyAlgoMLDSA44Ed25519)
+	if err != nil {
+		t.Fatalf("GenerateCompositeKey: %v", err)
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatalf("NewSignerFromKey: %v", err)
+	}
+	return signer
+}
+
+// newMLDSA65Signer returns a signer with a pure ML-DSA-65 key,
+// ssh-mldsa-65.
+func newMLDSA65Signer(t *testing.T) ssh.Signer {
+	t.Helper()
+	priv, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
 		t.Fatalf("GenerateKey: %v", err)
 	}
