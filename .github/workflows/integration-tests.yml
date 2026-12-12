@@ -35,7 +35,7 @@ jobs:
   test:
     # tlsproxy releases are built with the tags in their version name, e.g.
     # v0.29.0+http2legacy, and other builds without tags. Test both.
-    name: test (tlsproxy build tags: ${{ matrix.tlsproxy_build_tags || 'none' }})
+    name: "test (tlsproxy build tags: ${{ matrix.tlsproxy_build_tags || 'none' }})"
     strategy:
       fail-fast: false
       matrix:
