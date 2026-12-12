@@ -49,9 +49,27 @@ backends:
     sso:
       provider: "mock-oidc"
       rules:
+        # Access tokens need the sshterm-wss scope for the WebSocket
+        # endpoints. Browser sessions have no scopes, so the web app isn't
+        # affected.
+        - paths:
+            - /_ws/
+          scopes:
+            - sshterm-wss
         - exceptions:
             - /ssh.webmanifest
             - /ssh.png
+      # ssh-cert gets access tokens with the ssh scope, for the SSH CA's
+      # certificate endpoint, and wssclient with the sshterm-wss scope, for
+      # the WebSocket endpoints. Neither can be used in place of the other.
+      localOIDCServer:
+        tokenLifetime: 5m
+        scopes:
+          - ssh
+          - sshterm-wss
+        clients:
+          - id: ssh-cert
+          - id: wssclient
   - serverNames:
       - "mock-backend.example.com"
     mode: "https"

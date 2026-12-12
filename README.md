@@ -69,9 +69,9 @@ graph TD
 
 The services are:
 
-*   **`devtests`**: The main test container that runs the integration tests written in Go.
+*   **`devtests`**: The main test container that runs the integration tests written in Go. It also contains `tlsproxy`'s CLI tools, `ssh-cert` and `wssclient`, built with the same build tags as `tlsproxy`.
 *   **`headless-shell`**: A headless Chrome browser used to perform UI tests.
-*   **`tlsproxy`**: A TLS proxy that provides HTTPS termination, OIDC authentication, and routing to the backend services.
+*   **`tlsproxy`**: A TLS proxy that provides HTTPS termination, OIDC authentication, and routing to the backend services. On `ssh.example.com`, it also runs a local OIDC server that issues access tokens to `ssh-cert` and `wssclient` with OAuth 2.0 Device Authorization.
 *   **`acme-server`**: An ACME server (`github.com/c2FmZQ/acme/acme-server`) for testing certificate issuance.
 *   **`doh / cloudflare`**: A mock DNS-over-HTTPS server and cloudflare API server for ECH integration.
 *   **`mock-oidc-server`**: A mock OIDC server for testing authentication.
@@ -91,6 +91,9 @@ The integration test suite includes the following tests:
 *   **SSHTerm**: Navigates to the `sshterm` page, generates a new SSH key, obtains a certificate from an SSH Certificate Authority, and connects to the mock SSH server through the `sshterm-server` jump host.
 *   **SSHTermJumpHostDenied**: Checks that the jump host rejects a user who isn't in the `ssh-users` group.
 *   **SSHTermJumpHostPermitOpen**: Checks that the jump host only connects to the destinations that its `authorized_keys` file permits.
+*   **SSHCert**: Gets SSH certificates for two keys with `ssh-cert`, approving its device authorization request in the browser, and checks them. A second run doesn't need the browser.
+*   **WSSClient**: Connects to the mock SSH server through the `sshterm-server` jump host, with `wssclient` as the transport of the connection to the jump host, like an SSH `ProxyCommand`, and a certificate from `ssh-cert`. It uses each `-protocols` setting: HTTP/1.1, HTTP/2, HTTP/3, and the defaults. Only the first connection needs the browser, with `-cache-token`.
+*   **WSSClientScopes**: Checks that the WebSocket endpoints reject `wssclient` without an access token, and with an access token without the `sshterm-wss` scope.
 *   **WebSocket**: Sends 1 MiB through each WebSocket endpoint to `echo-server` and back, with HTTP/1.1, HTTP/2 (RFC 8441), and HTTP/3 (RFC 9220), using an SSO session cookie, and checks that the endpoints reject connections without it.
 *   **PKI**: Navigates to the PKI endpoint, generates an ECDSA key and a X.509 certificate, and uses them for client authentication.
 

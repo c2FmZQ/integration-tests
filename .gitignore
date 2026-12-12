@@ -10,3 +10,4 @@ sshterm/
 tlsproxy/
 jump-host/
 echo-server/echo-server
+devtests/bin/
