@@ -42,10 +42,16 @@ backends:
     documentRoot: "/c2fmzq.org"
   - serverNames:
       - "ssh.example.com"
-    mode: "local"
-    documentRoot: "/sshterm"
+    mode: "http"
+    addresses:
+      - "sshterm-server:8080"
+    backendProto: "h2"
     sso:
       provider: "mock-oidc"
+      rules:
+        - exceptions:
+            - /ssh.webmanifest
+            - /ssh.png
   - serverNames:
       - "mock-backend.example.com"
     mode: "https"
@@ -69,14 +75,20 @@ backends:
       acl:
         - "SUBJECT:CN=alice@example.com::test"
     documentRoot: "/secure"
+groups:
+  - name: "ssh-users"
+    members:
+      - email: "bob@example.com"
 sshCertificateAuthorities:
   - name: "TEST SSH CA"
     keyType: ecdsa-p256
     publicKeyEndpoint: https://ssh.example.com/ssh/ca
     certificateEndpoint: https://ssh.example.com/ssh/cert
+    groupPrincipals:
+      - "ssh-users"
 webSockets:
   - endpoint: "wss://ssh.example.com/ws"
-    address: "mock-ssh-server.example.com:2222"
+    address: "mock-ssh-server.example.com:22"
 pki:
 - name: "INTEGRATION TEST CA"
   keyType: ecdsa-p256

@@ -12,6 +12,7 @@ import (
 
 	"github.com/c2FmZQ/ech"
 	"github.com/c2FmZQ/ech/dns"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
 
@@ -28,6 +29,8 @@ func TestHTTPS(t *testing.T) {
 		{"https://www.example.com", 200},
 		{"https://www.example.com/foo/", 403},
 		{"https://ssh.example.com", 403},
+		// Exempt from SSO, served by sshterm-server.
+		{"https://ssh.example.com/ssh.webmanifest", 200},
 		{"https://photos.example.com", 200},
 		{"https://c2fmzq.org", 200},
 		{"https://mock-backend.example.com", 403},
@@ -138,44 +141,123 @@ func TestPhotos(t *testing.T) {
 	t.Logf("Finished login flow")
 }
 
+// TestSSHTerm connects to mock-ssh-server with sshterm, through
+// sshterm-server's built-in jump host. bob@example.com is a member of the
+// ssh-users group, so his certificate has the group:ssh-users principal that
+// the jump host's authorized_keys requires.
 func TestSSHTerm(t *testing.T) {
-	// create context
+	sshtermAutoConnect(t, "bob@example.com", func(t *testing.T, term string) bool {
+		if !strings.Contains(term, "Hello bob@example.com") {
+			return false
+		}
+		for _, want := range []string{
+			"[1] Connecting bob@example.com@ssh.example.com-wss",
+			"[2] Connecting bob@example.com@mock-ssh-server.example.com",
+		} {
+			if !strings.Contains(term, want) {
+				t.Errorf("Terminal doesn't contain %q", want)
+			}
+		}
+		return true
+	})
+}
+
+// TestSSHTermJumpHostDenied checks that the jump host rejects a user whose
+// certificate doesn't have the group:ssh-users principal. tlsproxy lets
+// alice@example.com use sshterm and get a certificate, so the access control
+// is the jump host's.
+func TestSSHTermJumpHostDenied(t *testing.T) {
+	sshtermAutoConnect(t, "alice@example.com", func(t *testing.T, term string) bool {
+		if !strings.Contains(term, "Goodbye") {
+			return false
+		}
+		if want := "[1] Connecting bob@example.com@ssh.example.com-wss"; !strings.Contains(term, want) {
+			t.Errorf("Terminal doesn't contain %q", want)
+		}
+		if want := "unable to authenticate"; !strings.Contains(term, want) {
+			t.Errorf("Terminal doesn't contain %q", want)
+		}
+		for _, notWant := range []string{"[2] Connecting", "Hello"} {
+			if strings.Contains(term, notWant) {
+				t.Errorf("Terminal contains %q", notWant)
+			}
+		}
+		return true
+	})
+}
+
+// recordTerminalOutput keeps everything that sshterm writes to its xterm.js
+// terminals in window.__terminalOutput, without escape sequences. The
+// terminal's content can't be used: when the connection ends, sshterm removes
+// the terminal, sometimes before the last lines are rendered.
+const recordTerminalOutput = `(() => {
+  if (location.hostname !== 'ssh.example.com') return;
+  window.__terminalOutput = '';
+  const decoder = new TextDecoder();
+  import('/xterm.mjs').then(m => {
+    const write = m.Terminal.prototype.write;
+    m.Terminal.prototype.write = function(data, callback) {
+      const s = typeof data === 'string' ? data : decoder.decode(data, {stream: true});
+      window.__terminalOutput = (window.__terminalOutput + s.replace(/\x1b\[[0-?]*[ -\/]*[@-~]/g, '').replaceAll('\r', '')).slice(-65536);
+      return write.call(this, data, callback);
+    };
+  });
+})();`
+
+// sshtermAutoConnect logs in to https://ssh.example.com as id, where sshterm
+// connects to mock-ssh-server with the autoConnect settings of
+// testdata/sshterm-config.json. It calls done with the terminal output until
+// done returns true.
+func sshtermAutoConnect(t *testing.T, id string, done func(t *testing.T, term string) bool) {
+	t.Helper()
 	ctx, cancel := chromedp.NewRemoteAllocator(t.Context(), chromeWS)
 	defer cancel()
 
 	ctx, cancel = chromedp.NewContext(ctx, chromedp.WithLogf(t.Logf))
 	defer cancel()
-
-	// create a timeout
-	ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+	// Start the browser, and then use a new browser context so that keys
+	// and certificates stored by other tests aren't used.
+	if err := chromedp.Run(ctx); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	ctx, cancel = chromedp.NewContext(ctx, chromedp.WithNewBrowserContext())
 	defer cancel()
 
-	clearCookies(t, ctx)
+	// The overall timeout must be longer than the deadline below, so that
+	// the page content can still be dumped when the deadline is reached.
+	ctx, cancel = context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	deadline := time.After(30 * time.Second)
+
+	if err := chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
+		_, err := page.AddScriptToEvaluateOnNewDocument(recordTerminalOutput).Do(ctx)
+		return err
+	})); err != nil {
+		t.Fatalf("AddScriptToEvaluateOnNewDocument: %v", err)
+	}
 
 	url := "https://ssh.example.com"
-
-	// Test sshterm UI
-	if err := navigateWithSSO(t, ctx, "bob@example.com", url); err != nil {
+	if err := navigateWithSSO(t, ctx, id, url); err != nil {
 		dumpPageContent(t, ctx)
 		t.Fatalf("navigate(%s): %v", url, err)
 	}
 	var termContent string
 	for {
 		select {
-		case <-ctx.Done():
+		case <-deadline:
 			dumpPageContent(t, ctx)
-			t.Fatalf("Unexpected terminal content: %q", termContent)
+			t.Fatalf("Unexpected terminal output: %q", termContent)
 		case <-time.After(500 * time.Millisecond):
 		}
 
 		if err := chromedp.Run(ctx,
-			chromedp.Evaluate(`Array.from(document.querySelectorAll('div.xterm-rows>div')).map(x => x.textContent).join('\n').trim()`, &termContent),
+			chromedp.Evaluate(`(window.__terminalOutput || '').trim()`, &termContent),
 		); err != nil {
 			dumpPageContent(t, ctx)
 			t.Fatalf("Failed to get terminal content: %v", err)
 		}
-		t.Logf("terminal content:\n%s", termContent)
-		if strings.Contains(termContent, "Hello bob@example.com") {
+		t.Logf("terminal output:\n%s", termContent)
+		if done(t, termContent) {
 			return
 		}
 	}

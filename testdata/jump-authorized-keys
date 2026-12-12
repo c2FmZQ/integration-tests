@@ -1,0 +1,7 @@
+# authorized_keys of sshterm-server's built-in jump host. sshterm-server-init
+# replaces @CA_PUBLIC_KEY@ with the public key of tlsproxy's SSH CA.
+#
+# Only members of the ssh-users group (see groupPrincipals in
+# tlsproxy-config.yaml) can use the jump host, and only to reach
+# mock-ssh-server.
+cert-authority,principals="group:ssh-users",permitopen="mock-ssh-server.example.com:22" @CA_PUBLIC_KEY@

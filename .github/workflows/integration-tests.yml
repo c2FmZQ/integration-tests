@@ -33,6 +33,13 @@ permissions:
 
 jobs:
   test:
+    # tlsproxy releases are built with the tags in their version name, e.g.
+    # v0.29.0+http2legacy, and other builds without tags. Test both.
+    name: test (tlsproxy build tags: ${{ matrix.tlsproxy_build_tags || 'none' }})
+    strategy:
+      fail-fast: false
+      matrix:
+        tlsproxy_build_tags: ['http2legacy', '']
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -52,4 +59,5 @@ jobs:
           export PHOTOS_BRANCH="${{github.event.inputs.photos_branch}}"
           export SSHTERM_BRANCH="${{github.event.inputs.sshterm_branch}}"
           export WEBSITE_BRANCH="${{github.event.inputs.website_branch}}"
+          export TLSPROXY_BUILD_TAGS="${{matrix.tlsproxy_build_tags}}"
           ./run-integration-tests.sh

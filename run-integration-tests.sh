@@ -21,9 +21,26 @@ fi
 if [[ -n "${TLSPROXY_BRANCH}" ]]; then
   (cd tlsproxy && git fetch && git switch --detach "${TLSPROXY_BRANCH}")
 fi
-touch tlsproxy/version.sh
+# Releases are built with the build tags in their version name, e.g.
+# v0.29.0+http2legacy. Use the same tags by default. Set TLSPROXY_BUILD_TAGS
+# to an empty string to build without tags.
+TLSPROXY_BUILD_TAGS="${TLSPROXY_BUILD_TAGS-http2legacy}"
+echo "BUILD_TAGS='${TLSPROXY_BUILD_TAGS}'" > tlsproxy/version.sh
 cp -f testdata/Dockerfile-tlsproxy-example-backend tlsproxy/examples/backend/Dockerfile
 docker build -t c2fmzq/tlsproxy:integrationtest ./tlsproxy
+# Check that the tlsproxy binary was built with TLSPROXY_BUILD_TAGS.
+(
+  id=$(docker create c2fmzq/tlsproxy:integrationtest)
+  trap "docker rm ${id} > /dev/null" EXIT
+  docker cp -q "${id}:/bin/tlsproxy" tlsproxy/tlsproxy.bin
+  tags=$(go version -m tlsproxy/tlsproxy.bin | awk '$1 == "build" && $2 ~ /^-tags=/ { sub(/^-tags=/, "", $2); print $2 }')
+  rm -f tlsproxy/tlsproxy.bin
+  echo "tlsproxy build tags: '${tags}'"
+  if [[ "${tags}" != "${TLSPROXY_BUILD_TAGS}" ]]; then
+    echo "tlsproxy was built with tags '${tags}', want '${TLSPROXY_BUILD_TAGS}'"
+    exit 1
+  fi
+)
 
 if [[ ! -f "photos/Dockerfile" ]]; then
   git clone https://github.com/c2fmzq/photos.git
@@ -39,8 +56,9 @@ fi
 if [[ -n "${SSHTERM_BRANCH}" ]]; then
   (cd sshterm && git fetch && git switch --detach "${SSHTERM_BRANCH}")
 fi
+touch sshterm/version.sh
 ./sshterm/build.sh
-cp -f ./testdata/sshterm-config.json ./sshterm/docroot/config.json
+docker build -t c2fmzq/sshterm-server:integrationtest ./sshterm
 
 if [[ ! -f "c2fmzq.org/index.html" ]]; then
   git clone https://github.com/c2fmzq/c2FmZQ.github.io.git c2fmzq.org
@@ -60,6 +78,7 @@ export CGO_ENABLED=0
 (cd ./mock-oidc-server && go build -o mock-oidc-server .)
 (cd ./mock-ssh-server && go build -o mock-ssh-server .)
 (cd ./doh-server && go build -o doh-server .)
+(cd ./sshterm-server-init && go build -o sshterm-server-init .)
 (cd ./tlsproxy/examples/backend && go build -o backend .)
 (cd ./devtests && go test -c -o integration-tests .)
 
@@ -67,6 +86,7 @@ docker build -t c2fmzq/acme-server:integrationtest ./acme/acme-server
 docker build -t c2fmzq/doh-server:integrationtest ./doh-server
 docker build -t c2fmzq/mock-oidc-server:integrationtest ./mock-oidc-server
 docker build -t c2fmzq/mock-ssh-server:integrationtest ./mock-ssh-server
+docker build -t c2fmzq/sshterm-server-init:integrationtest ./sshterm-server-init
 docker build -t c2fmzq/mock-backend:integrationtest ./tlsproxy/examples/backend
 docker build -t c2fmzq/integration-tests:integrationtest ./devtests
 
