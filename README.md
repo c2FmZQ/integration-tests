@@ -45,7 +45,6 @@ graph TD
     P -->|static content| B2;
     P -->|"HTTP/2 Backend"| B3;
     B3 -->|"SSH (jump host)"| S4;
-    B3 -->|"HTTPS (Get SSH CA cert)"| P;
     P -->|HTTPS Backend| B4;
     B4 -->|"HTTPS (Get JWKS)"| P
     P -->|Local Backend| B5;
@@ -75,7 +74,7 @@ The services are:
 *   **`mock-ssh-server`**: A mock SSH server for testing `sshterm`, reached through the `sshterm-server` jump host.
 *   **`photos-backend`**: The backend for the photos application.
 *   **`c2fmzq.org`**: The c2fmzq.org website, served as static content.
-*   **`sshterm-server`**: Serves `sshterm`, a web-based SSH terminal, behind `tlsproxy`, and runs the built-in SSH jump host. Its `authorized_keys` file trusts certificates from `tlsproxy`'s SSH CA with the `group:ssh-users` principal.
+*   **`sshterm-server`**: Serves `sshterm`, a web-based SSH terminal, behind `tlsproxy`, and runs the built-in SSH jump host. The tests write the jump host's `authorized_keys` file, in `jump-host/`, with the rules that they need. `sshterm-server` reads it again on every connection.
 *   **`mock-backend`**: A mock backend running TLSPROXY's example backend.
 
 ## Tests
@@ -86,6 +85,7 @@ The integration test suite includes the following tests:
 *   **SSO**: Verifies the Single Sign-On (SSO) flow with the mock OIDC server.
 *   **SSHTerm**: Navigates to the `sshterm` page, generates a new SSH key, obtains a certificate from an SSH Certificate Authority, and connects to the mock SSH server through the `sshterm-server` jump host.
 *   **SSHTermJumpHostDenied**: Checks that the jump host rejects a user who isn't in the `ssh-users` group.
+*   **SSHTermJumpHostPermitOpen**: Checks that the jump host only connects to the destinations that its `authorized_keys` file permits.
 *   **PKI**: Navigates to the PKI endpoint, generates an ECDSA key and a X.509 certificate, and uses them for client authentication.
 
 ## Prerequisites

@@ -96,33 +96,16 @@ services:
         condition: service_healthy
 
   # sshterm-server, behind tlsproxy, serves the sshterm web app and runs the
-  # built-in jump host. sshterm-server-init writes the jump host's
-  # authorized_keys with tlsproxy's SSH CA key, and then runs sshterm-server.
+  # built-in jump host. The tests write the jump host's authorized_keys file.
   sshterm-server:
-    image: c2fmzq/sshterm-server-init:integrationtest
+    image: c2fmzq/sshterm-server:integrationtest
     user: "1000:1000"
     command:
-      - "--ca-url=https://ssh.example.com/ssh/ca"
-      - "--template=/config/authorized_keys.tmpl"
-      - "--output=/tmp/authorized_keys"
-      - "--"
-      - "--addr=:8080"
       - "--config=/config/config.json"
-      - "--authorized-keys=/tmp/authorized_keys"
+      - "--authorized-keys=/jump-host/authorized_keys"
     volumes:
-      - tls:/etc/ssl/certs:ro
       - ./testdata/sshterm-config.json:/config/config.json:ro
-      - ./testdata/jump-authorized-keys:/config/authorized_keys.tmpl:ro
-      - type: tmpfs
-        target: /tmp
-        tmpfs:
-          size: 1M
-          mode: 0o1777
-    depends_on:
-      tlsproxy:
-        condition: service_started
-      mock-ssh-server:
-        condition: service_started
+      - ./jump-host:/jump-host:ro
 
   mock-backend-internal:
     image: c2fmzq/mock-backend:integrationtest
@@ -182,6 +165,7 @@ services:
       - tls:/etc/ssl/certs:ro
       - download:/download
       - ./output:/output
+      - ./jump-host:/jump-host
     depends_on:
       acme-server:
         condition: service_healthy

@@ -78,7 +78,6 @@ export CGO_ENABLED=0
 (cd ./mock-oidc-server && go build -o mock-oidc-server .)
 (cd ./mock-ssh-server && go build -o mock-ssh-server .)
 (cd ./doh-server && go build -o doh-server .)
-(cd ./sshterm-server-init && go build -o sshterm-server-init .)
 (cd ./tlsproxy/examples/backend && go build -o backend .)
 (cd ./devtests && go test -c -o integration-tests .)
 
@@ -86,9 +85,15 @@ docker build -t c2fmzq/acme-server:integrationtest ./acme/acme-server
 docker build -t c2fmzq/doh-server:integrationtest ./doh-server
 docker build -t c2fmzq/mock-oidc-server:integrationtest ./mock-oidc-server
 docker build -t c2fmzq/mock-ssh-server:integrationtest ./mock-ssh-server
-docker build -t c2fmzq/sshterm-server-init:integrationtest ./sshterm-server-init
 docker build -t c2fmzq/mock-backend:integrationtest ./tlsproxy/examples/backend
 docker build -t c2fmzq/integration-tests:integrationtest ./devtests
+
+# The authorized_keys file of sshterm-server's jump host. The tests write
+# their own rules. Until then, nobody can use the jump host. The containers
+# run as 1000:1000, which may not be the current user.
+rm -rf jump-host
+mkdir -m 0777 jump-host
+echo "# Written by the tests" > jump-host/authorized_keys
 
 set +e
 export TEST_RUN="${RUN}"
