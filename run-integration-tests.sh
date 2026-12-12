@@ -78,11 +78,14 @@ export CGO_ENABLED=0
 (cd ./mock-oidc-server && go build -o mock-oidc-server .)
 (cd ./mock-ssh-server && go build -o mock-ssh-server .)
 (cd ./doh-server && go build -o doh-server .)
+(cd ./echo-server && go build -o echo-server .)
 (cd ./tlsproxy/examples/backend && go build -o backend .)
-(cd ./devtests && go test -c -o integration-tests .)
+# The tests need http2legacy for WebSockets over HTTP/2 with Go 1.27.
+(cd ./devtests && go test -c -tags http2legacy -o integration-tests .)
 
 docker build -t c2fmzq/acme-server:integrationtest ./acme/acme-server
 docker build -t c2fmzq/doh-server:integrationtest ./doh-server
+docker build -t c2fmzq/echo-server:integrationtest ./echo-server
 docker build -t c2fmzq/mock-oidc-server:integrationtest ./mock-oidc-server
 docker build -t c2fmzq/mock-ssh-server:integrationtest ./mock-ssh-server
 docker build -t c2fmzq/mock-backend:integrationtest ./tlsproxy/examples/backend

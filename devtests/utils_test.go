@@ -69,10 +69,13 @@ func screenshot(t *testing.T, ctx context.Context, filename string) {
 	if err := chromedp.Run(ctx,
 		chromedp.CaptureScreenshot(&buf),
 	); err != nil {
-		t.Fatalf("Failed to take screenshot: %v", err)
+		t.Logf("Failed to take screenshot: %v", err)
+		return
 	}
+	// Don't fail the test here, so that the caller can report the actual
+	// problem.
 	if err := os.WriteFile(filename, buf, 0o644); err != nil {
-		t.Fatal(err)
+		t.Logf("Failed to save screenshot: %v", err)
 	}
 }
 

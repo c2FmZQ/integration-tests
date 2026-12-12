@@ -87,8 +87,8 @@ sshCertificateAuthorities:
     groupPrincipals:
       - "ssh-users"
 webSockets:
-  - endpoint: "wss://ssh.example.com/ws"
-    address: "mock-ssh-server.example.com:22"
+  - endpoint: "wss://ssh.example.com/echo"
+    address: "echo-server.example.com:7"
 pki:
 - name: "INTEGRATION TEST CA"
   keyType: ecdsa-p256
