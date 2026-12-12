@@ -64,9 +64,9 @@ func main() {
 	}
 	config.AddHostKey(private)
 
-	listener, err := net.Listen("tcp", "0.0.0.0:2222")
+	listener, err := net.Listen("tcp", ":22")
 	if err != nil {
-		log.Fatalf("Failed to listen on 2222: %v", err)
+		log.Fatalf("Failed to listen on :22: %v", err)
 	}
 	log.Printf("Listening on %s", listener.Addr())
 

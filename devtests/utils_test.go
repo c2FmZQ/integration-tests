@@ -62,8 +62,11 @@ func navigateWithSSO(t *testing.T, ctx context.Context, id, url string) error {
 
 func screenshot(t *testing.T, ctx context.Context, filename string) {
 	t.Helper()
+	// ctx may be done: use a short timeout instead.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	var buf []byte
-	if err := chromedp.Run(context.WithoutCancel(ctx),
+	if err := chromedp.Run(ctx,
 		chromedp.CaptureScreenshot(&buf),
 	); err != nil {
 		t.Fatalf("Failed to take screenshot: %v", err)
@@ -75,8 +78,11 @@ func screenshot(t *testing.T, ctx context.Context, filename string) {
 
 func dumpPageContent(t *testing.T, ctx context.Context) {
 	t.Helper()
+	// ctx may be done: use a short timeout instead.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	var pageContent string
-	if err := chromedp.Run(context.WithoutCancel(ctx),
+	if err := chromedp.Run(ctx,
 		chromedp.WaitReady(`body`),
 		chromedp.OuterHTML(`body`, &pageContent, chromedp.ByQuery),
 	); err != nil {

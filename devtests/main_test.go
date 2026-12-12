@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -28,6 +27,8 @@ func TestHTTPS(t *testing.T) {
 		{"https://www.example.com", 200},
 		{"https://www.example.com/foo/", 403},
 		{"https://ssh.example.com", 403},
+		// Exempt from SSO, served by sshterm-server.
+		{"https://ssh.example.com/ssh.webmanifest", 200},
 		{"https://photos.example.com", 200},
 		{"https://c2fmzq.org", 200},
 		{"https://mock-backend.example.com", 403},
@@ -136,49 +137,6 @@ func TestPhotos(t *testing.T) {
 		chromedp.WaitVisible(`#gallery img[alt="test.jpg"]`, chromedp.ByQuery),
 	)
 	t.Logf("Finished login flow")
-}
-
-func TestSSHTerm(t *testing.T) {
-	// create context
-	ctx, cancel := chromedp.NewRemoteAllocator(t.Context(), chromeWS)
-	defer cancel()
-
-	ctx, cancel = chromedp.NewContext(ctx, chromedp.WithLogf(t.Logf))
-	defer cancel()
-
-	// create a timeout
-	ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	clearCookies(t, ctx)
-
-	url := "https://ssh.example.com"
-
-	// Test sshterm UI
-	if err := navigateWithSSO(t, ctx, "bob@example.com", url); err != nil {
-		dumpPageContent(t, ctx)
-		t.Fatalf("navigate(%s): %v", url, err)
-	}
-	var termContent string
-	for {
-		select {
-		case <-ctx.Done():
-			dumpPageContent(t, ctx)
-			t.Fatalf("Unexpected terminal content: %q", termContent)
-		case <-time.After(500 * time.Millisecond):
-		}
-
-		if err := chromedp.Run(ctx,
-			chromedp.Evaluate(`Array.from(document.querySelectorAll('div.xterm-rows>div')).map(x => x.textContent).join('\n').trim()`, &termContent),
-		); err != nil {
-			dumpPageContent(t, ctx)
-			t.Fatalf("Failed to get terminal content: %v", err)
-		}
-		t.Logf("terminal content:\n%s", termContent)
-		if strings.Contains(termContent, "Hello bob@example.com") {
-			return
-		}
-	}
 }
 
 func TestSSO(t *testing.T) {

@@ -28,7 +28,6 @@ services:
       - ./testdata/tlsproxy-config.yaml:/config/config.yaml:ro
       - ./testdata/html:/html:ro
       - ./testdata/secure:/secure:ro
-      - ./sshterm/docroot:/sshterm:ro
       - ./c2fmzq.org:/c2fmzq.org:ro
       - type: tmpfs
         target: /tmp
@@ -96,6 +95,18 @@ services:
       acme-server:
         condition: service_healthy
 
+  # sshterm-server, behind tlsproxy, serves the sshterm web app and runs the
+  # built-in jump host. The tests write the jump host's authorized_keys file.
+  sshterm-server:
+    image: c2fmzq/sshterm-server:integrationtest
+    user: "1000:1000"
+    command:
+      - "--config=/config/config.json"
+      - "--authorized-keys=/jump-host/authorized_keys"
+    volumes:
+      - ./testdata/sshterm-config.json:/config/config.json:ro
+      - ./jump-host:/jump-host:ro
+
   mock-backend-internal:
     image: c2fmzq/mock-backend:integrationtest
     user: "1000:1000"
@@ -154,6 +165,7 @@ services:
       - tls:/etc/ssl/certs:ro
       - download:/download
       - ./output:/output
+      - ./jump-host:/jump-host
     depends_on:
       acme-server:
         condition: service_healthy
@@ -168,6 +180,8 @@ services:
       mock-oidc-server:
         condition: service_started
       mock-ssh-server:
+        condition: service_started
+      sshterm-server:
         condition: service_started
 
 networks:

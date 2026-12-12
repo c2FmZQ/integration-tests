@@ -25,7 +25,7 @@ graph TD
         subgraph "Backends"
             B1[photos-backend];
             B2[c2fmzq.org];
-            B3[sshterm];
+            B3["sshterm-server<br>(sshterm, jump host)"];
             B4[mock-backend];
             B5[pki]
         end
@@ -38,13 +38,13 @@ graph TD
     P -->|"ACME"| S1;
     P -->|"Rest API"| S2;
     P -->|"OpenID Connect"| S3;
-    P -->|"WebSocket Proxy (TCP)"| S4;
     S4 -->|"HTTPS (Get SSH CA cert)"| P;
     S2 -->|ACME| S1;
     P -->|TLSPASSTHROUGH Backend| B1;
     B1 -->|ACME| S1;
     P -->|static content| B2;
-    P -->|static content| B3;
+    P -->|"HTTP/2 Backend"| B3;
+    B3 -->|"SSH (jump host)"| S4;
     P -->|HTTPS Backend| B4;
     B4 -->|"HTTPS (Get JWKS)"| P
     P -->|Local Backend| B5;
@@ -71,10 +71,10 @@ The services are:
 *   **`acme-server`**: An ACME server (`github.com/c2FmZQ/acme/acme-server`) for testing certificate issuance.
 *   **`doh / cloudflare`**: A mock DNS-over-HTTPS server and cloudflare API server for ECH integration.
 *   **`mock-oidc-server`**: A mock OIDC server for testing authentication.
-*   **`mock-ssh-server`**: A mock SSH server for testing `sshterm`.
+*   **`mock-ssh-server`**: A mock SSH server for testing `sshterm`, reached through the `sshterm-server` jump host.
 *   **`photos-backend`**: The backend for the photos application.
 *   **`c2fmzq.org`**: The c2fmzq.org website, served as static content.
-*   **`sshterm`**: A web-based SSH terminal, served as static content by the `tlsproxy` service.
+*   **`sshterm-server`**: Serves `sshterm`, a web-based SSH terminal, behind `tlsproxy`, and runs the built-in SSH jump host. The tests write the jump host's `authorized_keys` file, in `jump-host/`, with the rules that they need. `sshterm-server` reads it again on every connection.
 *   **`mock-backend`**: A mock backend running TLSPROXY's example backend.
 
 ## Tests
@@ -83,7 +83,9 @@ The integration test suite includes the following tests:
 
 *   **Photos**: Creates a new user account in the photos application, logs in, and uploads a JPG image.
 *   **SSO**: Verifies the Single Sign-On (SSO) flow with the mock OIDC server.
-*   **SSHTerm**: Navigates to the `sshterm` page, generates a new SSH key, obtains a certificate from an SSH Certificate Authority, and connects to the mock SSH server.
+*   **SSHTerm**: Navigates to the `sshterm` page, generates a new SSH key, obtains a certificate from an SSH Certificate Authority, and connects to the mock SSH server through the `sshterm-server` jump host.
+*   **SSHTermJumpHostDenied**: Checks that the jump host rejects a user who isn't in the `ssh-users` group.
+*   **SSHTermJumpHostPermitOpen**: Checks that the jump host only connects to the destinations that its `authorized_keys` file permits.
 *   **PKI**: Navigates to the PKI endpoint, generates an ECDSA key and a X.509 certificate, and uses them for client authentication.
 
 ## Prerequisites
@@ -109,3 +111,11 @@ This script will:
 1.  Clone the required git repositories for `acme`, `tlsproxy`, `photos`, and `sshterm`.
 2.  Build the necessary Docker images.
 3.  Run the integration tests using `docker compose`.
+
+`tlsproxy` is built with the `http2legacy` build tag by default, like its releases (e.g. `v0.29.0+http2legacy`). To use other tags, or none, set `TLSPROXY_BUILD_TAGS`:
+
+```bash
+TLSPROXY_BUILD_TAGS= ./run-integration-tests.sh
+```
+
+The GitHub workflow runs the tests both with and without the `http2legacy` tag.

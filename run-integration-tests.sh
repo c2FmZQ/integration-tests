@@ -21,9 +21,26 @@ fi
 if [[ -n "${TLSPROXY_BRANCH}" ]]; then
   (cd tlsproxy && git fetch && git switch --detach "${TLSPROXY_BRANCH}")
 fi
-touch tlsproxy/version.sh
+# Releases are built with the build tags in their version name, e.g.
+# v0.29.0+http2legacy. Use the same tags by default. Set TLSPROXY_BUILD_TAGS
+# to an empty string to build without tags.
+TLSPROXY_BUILD_TAGS="${TLSPROXY_BUILD_TAGS-http2legacy}"
+echo "BUILD_TAGS='${TLSPROXY_BUILD_TAGS}'" > tlsproxy/version.sh
 cp -f testdata/Dockerfile-tlsproxy-example-backend tlsproxy/examples/backend/Dockerfile
 docker build -t c2fmzq/tlsproxy:integrationtest ./tlsproxy
+# Check that the tlsproxy binary was built with TLSPROXY_BUILD_TAGS.
+(
+  id=$(docker create c2fmzq/tlsproxy:integrationtest)
+  trap "docker rm ${id} > /dev/null" EXIT
+  docker cp -q "${id}:/bin/tlsproxy" tlsproxy/tlsproxy.bin
+  tags=$(go version -m tlsproxy/tlsproxy.bin | awk '$1 == "build" && $2 ~ /^-tags=/ { sub(/^-tags=/, "", $2); print $2 }')
+  rm -f tlsproxy/tlsproxy.bin
+  echo "tlsproxy build tags: '${tags}'"
+  if [[ "${tags}" != "${TLSPROXY_BUILD_TAGS}" ]]; then
+    echo "tlsproxy was built with tags '${tags}', want '${TLSPROXY_BUILD_TAGS}'"
+    exit 1
+  fi
+)
 
 if [[ ! -f "photos/Dockerfile" ]]; then
   git clone https://github.com/c2fmzq/photos.git
@@ -39,8 +56,9 @@ fi
 if [[ -n "${SSHTERM_BRANCH}" ]]; then
   (cd sshterm && git fetch && git switch --detach "${SSHTERM_BRANCH}")
 fi
+touch sshterm/version.sh
 ./sshterm/build.sh
-cp -f ./testdata/sshterm-config.json ./sshterm/docroot/config.json
+docker build -t c2fmzq/sshterm-server:integrationtest ./sshterm
 
 if [[ ! -f "c2fmzq.org/index.html" ]]; then
   git clone https://github.com/c2fmzq/c2FmZQ.github.io.git c2fmzq.org
@@ -69,6 +87,13 @@ docker build -t c2fmzq/mock-oidc-server:integrationtest ./mock-oidc-server
 docker build -t c2fmzq/mock-ssh-server:integrationtest ./mock-ssh-server
 docker build -t c2fmzq/mock-backend:integrationtest ./tlsproxy/examples/backend
 docker build -t c2fmzq/integration-tests:integrationtest ./devtests
+
+# The authorized_keys file of sshterm-server's jump host. The tests write
+# their own rules. Until then, nobody can use the jump host. The containers
+# run as 1000:1000, which may not be the current user.
+rm -rf jump-host
+mkdir -m 0777 jump-host
+echo "# Written by the tests" > jump-host/authorized_keys
 
 set +e
 export TEST_RUN="${RUN}"
