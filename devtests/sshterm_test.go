@@ -22,6 +22,9 @@ const (
 	jumpHostAuthorizedKeys = "/jump-host/authorized_keys"
 	// sshCAURL is where tlsproxy publishes its SSH CA's public key.
 	sshCAURL = "https://ssh.example.com/ssh/ca"
+	// sshPQCAURL is where tlsproxy publishes the public key of its
+	// post-quantum SSH CA, an mldsa44-ed25519 key.
+	sshPQCAURL = "https://ssh.example.com/ssh/pq-ca"
 )
 
 // TestSSHTerm connects to mock-ssh-server with sshterm, through
@@ -100,17 +103,19 @@ func TestSSHTermJumpHostPermitOpen(t *testing.T) {
 }
 
 // setJumpHostRules sets the rules of the jump host's authorized_keys file
-// for the duration of the test. Each rule is the options of a cert-authority
-// line that trusts tlsproxy's SSH CA, e.g.
+// for the duration of the test. Each rule is the options of cert-authority
+// lines that trust tlsproxy's SSH CAs, e.g.
 // principals="group:ssh-users",permitopen="host:22". When the test ends,
 // nobody can use the jump host anymore.
 func setJumpHostRules(t *testing.T, rules ...string) {
 	t.Helper()
-	caKey := sshCAKey(t)
+	caKeys := []string{sshCAKey(t, sshCAURL), sshCAKey(t, sshPQCAURL)}
 	var buf strings.Builder
 	buf.WriteString("# Written by " + t.Name() + "\n")
 	for _, rule := range rules {
-		buf.WriteString("cert-authority," + rule + " " + caKey + "\n")
+		for _, caKey := range caKeys {
+			buf.WriteString("cert-authority," + rule + " " + caKey + "\n")
+		}
 	}
 	writeJumpHostAuthorizedKeys(t, buf.String())
 	t.Logf("Jump host authorized_keys:\n%s", buf.String())
@@ -119,17 +124,17 @@ func setJumpHostRules(t *testing.T, rules ...string) {
 	})
 }
 
-// sshCAKey returns the public key of tlsproxy's SSH CA, in authorized_keys
-// format, without a comment.
-func sshCAKey(t *testing.T) string {
+// sshCAKey returns the public key of the SSH CA at caURL, in
+// authorized_keys format, without a comment.
+func sshCAKey(t *testing.T, caURL string) string {
 	t.Helper()
-	resp, err := http.Get(sshCAURL)
+	resp, err := http.Get(caURL)
 	if err != nil {
-		t.Fatalf("Get(%q): %v", sshCAURL, err)
+		t.Fatalf("Get(%q): %v", caURL, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("Get(%q): status %d", sshCAURL, resp.StatusCode)
+		t.Fatalf("Get(%q): status %d", caURL, resp.StatusCode)
 	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
